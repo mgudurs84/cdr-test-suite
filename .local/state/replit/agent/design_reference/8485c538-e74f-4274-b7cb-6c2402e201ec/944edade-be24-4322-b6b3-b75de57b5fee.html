@@ -1,0 +1,687 @@
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FHIR Test Case Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+    tailwind.config = {
+        theme: {
+            extend: {
+                colors: {
+                    'primary': '#1976d2',
+                    'primary-light': '#42a5f5',
+                    'primary-dark': '#1565c0',
+                    'secondary': '#dc004e',
+                    'success': '#2e7d32',
+                    'error': '#d32f2f',
+                    'warning': '#ed6c02',
+                    'surface': '#ffffff',
+                    'surface-dark': '#1e1e1e',
+                    'background': '#fafafa',
+                    'background-dark': '#121212'
+                }
+            }
+        }
+    };
+    </script>
+    <!-- Material Icons -->
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <!-- Roboto Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <!-- React and Material UI CDN -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Axios for HTTP requests -->
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <!-- JSON Viewer -->
+    <script src="https://unpkg.com/@textea/json-viewer@3.4.1/dist/index.umd.js"></script>
+    <style>
+        body {
+            font-family: 'Roboto', sans-serif;
+            margin: 0;
+            padding: 0;
+        }
+        .drag-zone {
+            border: 2px dashed #1976d2;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+        }
+        .drag-zone.drag-over {
+            border-color: #42a5f5;
+            background-color: rgba(66, 165, 245, 0.1);
+        }
+        .json-viewer-container {
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        .theme-dark {
+            background-color: #121212;
+            color: #ffffff;
+        }
+        .theme-dark .surface {
+            background-color: #1e1e1e;
+        }
+        .fade-in {
+            animation: fadeIn 0.3s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useRef, useCallback } = React;
+        
+        // @COMPONENT: ThemeProvider [provides dark/light theme context]
+        const ThemeContext = React.createContext();
+        
+        const ThemeProvider = ({ children }) => {
+            const [isDarkMode, setIsDarkMode] = useState(false);
+            
+            const toggleTheme = () => {
+                setIsDarkMode(!isDarkMode);
+                document.body.className = !isDarkMode ? 'theme-dark' : '';
+            };
+            
+            return (
+                <ThemeContext.Provider value={{ isDarkMode, toggleTheme }}>
+                    {children}
+                </ThemeContext.Provider>
+            );
+        };
+        // @END_COMPONENT: ThemeProvider
+
+        // @COMPONENT: AppHeader [main navigation and theme toggle]
+        const AppHeader = () => {
+            const { isDarkMode, toggleTheme } = React.useContext(ThemeContext);
+            
+            return (
+                <header className={`${isDarkMode ? 'bg-surface-dark' : 'bg-surface'} shadow-md border-b ${isDarkMode ? 'border-gray-700' : 'border-gray-200'}`}>
+                    <div className="max-w-6xl mx-auto px-6 py-4">
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center space-x-3">
+                                <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
+                                    <span className="material-icons text-white">medical_services</span>
+                                </div>
+                                <div>
+                                    <h1 className={`text-2xl font-bold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
+                                        FHIR Test Case Generator
+                                    </h1>
+                                    <p className={`text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                                        Powered by Google Vertex AI
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                onClick={toggleTheme}
+                                className={`p-2 rounded-lg ${isDarkMode ? 'bg-gray-700 hover:bg-gray-600' : 'bg-gray-100 hover:bg-gray-200'} transition-colors`}
+                                data-event="click:toggleTheme"
+                            >
+                                <span className="material-icons">
+                                    {isDarkMode ? 'light_mode' : 'dark_mode'}
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </header>
+            );
+        };
+        // @END_COMPONENT: AppHeader
+
+        // @COMPONENT: FileUpload [drag-and-drop CSV upload with validation]
+        const FileUpload = ({ onFileContent, selectedFile, setSelectedFile }) => {
+            const { isDarkMode } = React.useContext(ThemeContext);
+            const fileInputRef = useRef(null);
+            const [dragOver, setDragOver] = useState(false);
+
+            const handleDragOver = useCallback((e) => {
+                e.preventDefault();
+                setDragOver(true);
+            }, []);
+
+            const handleDragLeave = useCallback((e) => {
+                e.preventDefault();
+                setDragOver(false);
+            }, []);
+
+            const handleDrop = useCallback((e) => {
+                e.preventDefault();
+                setDragOver(false);
+                const files = Array.from(e.dataTransfer.files);
+                if (files.length > 0) {
+                    handleFileSelection(files[0]);
+                }
+            }, []);
+
+            const handleFileSelection = (file) => {
+                if (file && file.type === 'text/csv') {
+                    setSelectedFile(file);
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        onFileContent(e.target.result);
+                    };
+                    reader.readAsText(file);
+                } else {
+                    alert('Please select a valid CSV file.');
+                }
+            };
+
+            const handleFileInputChange = (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    handleFileSelection(file);
+                }
+            };
+
+            return (
+                <div className={`p-6 rounded-xl ${isDarkMode ? 'bg-surface-dark' : 'bg-surface'} shadow-lg fade-in`}>
+                    <div className="flex items-center space-x-2 mb-4">
+                        <span className="material-icons text-primary">upload_file</span>
+                        <h2 className={`text-xl font-semibold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
+                            Upload CSV Mapping File
+                        </h2>
+                    </div>
+                    
+                    <div
+                        className={`drag-zone p-8 text-center rounded-lg cursor-pointer transition-all ${
+                            dragOver ? 'drag-over' : ''
+                        } ${isDarkMode ? 'border-primary-light' : 'border-primary'}`}
+                        onDragOver={handleDragOver}
+                        onDragLeave={handleDragLeave}
+                        onDrop={handleDrop}
+                        onClick={() => fileInputRef.current?.click()}
+                        data-event="click:openFileDialog"
+                    >
+                        <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept=".csv"
+                            onChange={handleFileInputChange}
+                            className="hidden"
+                            data-implementation="Use FileUpload component with CSV validation"
+                        />
+                        
+                        <div className="space-y-3">
+                            <div className="mx-auto w-16 h-16 bg-primary-light bg-opacity-10 rounded-full flex items-center justify-center">
+                                <span className="material-icons text-3xl text-primary">cloud_upload</span>
+                            </div>
+                            
+                            {selectedFile ? (
+                                <div className="space-y-2">
+                                    <p className={`text-lg font-medium ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
+                                        Selected File:
+                                    </p>
+                                    <div className={`inline-flex items-center space-x-2 px-3 py-2 rounded-lg ${isDarkMode ? 'bg-gray-700' : 'bg-gray-100'}`}>
+                                        <span className="material-icons text-success">check_circle</span>
+                                        <span className={`font-medium ${isDarkMode ? 'text-white' : 'text-gray-900'}`} data-bind="selectedFile.name">
+                                            {selectedFile.name}
+                                        </span>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="space-y-2">
+                                    <p className={`text-lg font-medium ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
+                                        Drop your CSV file here or click to browse
+                                    </p>
+                                    <p className={`text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                                        Supports CSV files only
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                    
+                    <div className="mt-4 p-4 bg-blue-50 dark:bg-blue-900 dark:bg-opacity-20 rounded-lg">
+                        <div className="flex items-start space-x-2">
+                            <span className="material-icons text-primary mt-0.5">info</span>
+                            <div>
+                                <p className={`text-sm font-medium ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
+                                    CSV Format Requirements:
+                                </p>
+                                <ul className={`text-sm mt-1 space-y-1 ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                                    <li>• Include headers: Source_Field, Target_FHIR_Resource, FHIR_Attribute</li>
+                                    <li>• One mapping per row</li>
+                                    <li>• UTF-8 encoding recommended</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+        // @END_COMPONENT: FileUpload
+
+        // @COMPONENT: GenerationForm [batch number and user ID inputs with submit]
+        const GenerationForm = ({ onSubmit, loading, csvContent }) => {
+            const { isDarkMode } = React.useContext(ThemeContext);
+            const [batchNumber, setBatchNumber] = useState('001');
+            const [userId, setUserId] = useState('external_client');
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                if (csvContent && batchNumber && userId) {
+                    onSubmit({ batchNumber, userId });
+                }
+            };
+
+            return (
+                <div className={`p-6 rounded-xl ${isDarkMode ? 'bg-surface-dark' : 'bg-surface'} shadow-lg fade-in`}>
+                    <div className="flex items-center space-x-2 mb-4">
+                        <span className="material-icons text-primary">settings</span>
+                        <h2 className={`text-xl font-semibold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
+                            Generation Parameters
+                        </h2>
+                    </div>
+
+                    <form onSubmit={handleSubmit} className="space-y-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label className={`block text-sm font-medium mb-2 ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                                    Batch Number
+                                </label>
+                                <input
+                                    type="text"
+                                    value={batchNumber}
+                                    onChange={(e) => setBatchNumber(e.target.value)}
+                                    className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent ${
+                                        isDarkMode 
+                                            ? 'bg-gray-700 border-gray-600 text-white placeholder-gray-400' 
+                                            : 'bg-white border-gray-300 text-gray-900 placeholder-gray-500'
+                                    }`}
+                                    placeholder="e.g., 001"
+                                    required
+                                    data-bind="batchNumber"
+                                />
+                            </div>
+                            
+                            <div>
+                                <label className={`block text-sm font-medium mb-2 ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                                    User ID
+                                </label>
+                                <input
+                                    type="text"
+                                    value={userId}
+                                    onChange={(e) => setUserId(e.target.value)}
+                                    className={`w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent ${
+                                        isDarkMode 
+                                            ? 'bg-gray-700 border-gray-600 text-white placeholder-gray-400' 
+                                            : 'bg-white border-gray-300 text-gray-900 placeholder-gray-500'
+                                    }`}
+                                    placeholder="e.g., external_client"
+                                    required
+                                    data-bind="userId"
+                                />
+                            </div>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={!csvContent || loading}
+                            className={`w-full py-3 px-4 rounded-lg font-medium transition-all ${
+                                !csvContent || loading
+                                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                                    : 'bg-primary hover:bg-primary-dark text-white shadow-lg hover:shadow-xl'
+                            }`}
+                            data-event="click:generateTestCases"
+                            data-implementation="Should validate form and call FastAPI endpoint"
+                        >
+                            {loading ? (
+                                <div className="flex items-center justify-center space-x-2">
+                                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                                    <span>Generating Test Cases...</span>
+                                </div>
+                            ) : (
+                                <div className="flex items-center justify-center space-x-2">
+                                    <span className="material-icons">rocket_launch</span>
+                                    <span>Generate Test Cases</span>
+                                </div>
+                            )}
+                        </button>
+                    </form>
+                </div>
+            );
+        };
+        // @END_COMPONENT: GenerationForm
+
+        // @COMPONENT: JsonResultViewer [interactive JSON display with copy functionality]
+        const JsonResultViewer = ({ jsonData }) => {
+            const { isDarkMode } = React.useContext(ThemeContext);
+            const [copied, setCopied] = useState(false);
+
+            const handleCopy = async () => {
+                try {
+                    await navigator.clipboard.writeText(JSON.stringify(jsonData, null, 2));
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                } catch (err) {
+                    console.error('Failed to copy: ', err);
+                }
+            };
+
+            const getTestCaseStats = () => {
+                if (!jsonData?.TestCases) return null;
+                
+                const total = jsonData.TestCases.length;
+                const byType = {};
+                const bySubtype = {};
+                
+                jsonData.TestCases.forEach(tc => {
+                    const type = tc.TestCaseType || 'Unknown';
+                    const subtype = tc.Subtype || 'Unknown';
+                    byType[type] = (byType[type] || 0) + 1;
+                    bySubtype[subtype] = (bySubtype[subtype] || 0) + 1;
+                });
+
+                return { total, byType, bySubtype };
+            };
+
+            const stats = getTestCaseStats();
+
+            return (
+                <div className={`p-6 rounded-xl ${isDarkMode ? 'bg-surface-dark' : 'bg-surface'} shadow-lg fade-in`}>
+                    <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center space-x-2">
+                            <span className="material-icons text-success">check_circle</span>
+                            <h2 className={`text-xl font-semibold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
+                                Generated Test Cases
+                            </h2>
+                        </div>
+                        <button
+                            onClick={handleCopy}
+                            className={`flex items-center space-x-2 px-4 py-2 rounded-lg transition-all ${
+                                copied 
+                                    ? 'bg-success text-white' 
+                                    : isDarkMode 
+                                        ? 'bg-gray-700 hover:bg-gray-600 text-white' 
+                                        : 'bg-gray-100 hover:bg-gray-200 text-gray-900'
+                            }`}
+                            data-event="click:copyJson"
+                        >
+                            <span className="material-icons text-sm">
+                                {copied ? 'check' : 'content_copy'}
+                            </span>
+                            <span className="text-sm font-medium">
+                                {copied ? 'Copied!' : 'Copy JSON'}
+                            </span>
+                        </button>
+                    </div>
+
+                    {stats && (
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                            <div className={`p-4 rounded-lg ${isDarkMode ? 'bg-gray-700' : 'bg-gray-50'}`}>
+                                <div className="flex items-center space-x-2">
+                                    <span className="material-icons text-primary">assignment</span>
+                                    <div>
+                                        <p className={`text-2xl font-bold ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
+                                            {stats.total}
+                                        </p>
+                                        <p className={`text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                                            Total Test Cases
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className={`p-4 rounded-lg ${isDarkMode ? 'bg-gray-700' : 'bg-gray-50'}`}>
+                                <p className={`text-sm font-medium mb-2 ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                                    By Type
+                                </p>
+                                {/* @MAP: Object.entries(stats.byType).map(([type, count]) => ( */}
+                                {Object.entries(stats.byType).map(([type, count]) => (
+                                    <div key={type} className="flex justify-between text-sm">
+                                        <span className={isDarkMode ? 'text-gray-400' : 'text-gray-600'}>{type}</span>
+                                        <span className={`font-medium ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{count}</span>
+                                    </div>
+                                ))}
+                                {/* @END_MAP )) */}
+                            </div>
+
+                            <div className={`p-4 rounded-lg ${isDarkMode ? 'bg-gray-700' : 'bg-gray-50'}`}>
+                                <p className={`text-sm font-medium mb-2 ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                                    By Subtype
+                                </p>
+                                {/* @MAP: Object.entries(stats.bySubtype).map(([subtype, count]) => ( */}
+                                {Object.entries(stats.bySubtype).map(([subtype, count]) => (
+                                    <div key={subtype} className="flex justify-between text-sm">
+                                        <span className={isDarkMode ? 'text-gray-400' : 'text-gray-600'}>{subtype}</span>
+                                        <span className={`font-medium ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{count}</span>
+                                    </div>
+                                ))}
+                                {/* @END_MAP )) */}
+                            </div>
+                        </div>
+                    )}
+
+                    <div className={`json-viewer-container border rounded-lg ${isDarkMode ? 'border-gray-600' : 'border-gray-300'}`}>
+                        <div className="p-4" data-implementation="Use @textea/json-viewer component here">
+                            <pre className={`text-sm overflow-auto ${isDarkMode ? 'text-gray-300' : 'text-gray-800'}`}>
+                                {JSON.stringify(jsonData, null, 2)}
+                            </pre>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+        // @END_COMPONENT: JsonResultViewer
+
+        // @COMPONENT: LoadingOverlay [full-screen loading state]
+        const LoadingOverlay = ({ message = "Processing..." }) => {
+            return (
+                <div className="loading-overlay">
+                    <div className="bg-white dark:bg-gray-800 rounded-xl p-8 shadow-2xl text-center">
+                        <div className="w-16 h-16 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+                        <p className="text-lg font-medium text-gray-900 dark:text-white">{message}</p>
+                        <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">
+                            This may take a few moments...
+                        </p>
+                    </div>
+                </div>
+            );
+        };
+        // @END_COMPONENT: LoadingOverlay
+
+        // @COMPONENT: Snackbar [notification system]
+        const Snackbar = ({ message, type, onClose, show }) => {
+            const { isDarkMode } = React.useContext(ThemeContext);
+            
+            React.useEffect(() => {
+                if (show) {
+                    const timer = setTimeout(onClose, 5000);
+                    return () => clearTimeout(timer);
+                }
+            }, [show, onClose]);
+
+            if (!show) return null;
+
+            const getTypeStyles = () => {
+                switch (type) {
+                    case 'success':
+                        return 'bg-success text-white';
+                    case 'error':
+                        return 'bg-error text-white';
+                    case 'warning':
+                        return 'bg-warning text-white';
+                    default:
+                        return isDarkMode ? 'bg-gray-700 text-white' : 'bg-gray-800 text-white';
+                }
+            };
+
+            const getIcon = () => {
+                switch (type) {
+                    case 'success':
+                        return 'check_circle';
+                    case 'error':
+                        return 'error';
+                    case 'warning':
+                        return 'warning';
+                    default:
+                        return 'info';
+                }
+            };
+
+            return (
+                <div className="fixed bottom-6 left-6 right-6 md:left-auto md:right-6 md:w-96 z-50">
+                    <div className={`${getTypeStyles()} rounded-lg shadow-lg p-4 flex items-center space-x-3 fade-in`}>
+                        <span className="material-icons">{getIcon()}</span>
+                        <p className="flex-1 font-medium">{message}</p>
+                        <button onClick={onClose} className="opacity-70 hover:opacity-100">
+                            <span className="material-icons">close</span>
+                        </button>
+                    </div>
+                </div>
+            );
+        };
+        // @END_COMPONENT: Snackbar
+
+        // @COMPONENT: MainApp [main application component]
+        const MainApp = () => {
+            // @STATE: application state management
+            const [csvContent, setCsvContent] = useState('');
+            const [selectedFile, setSelectedFile] = useState(null);
+            const [jsonResult, setJsonResult] = useState(null);
+            const [loading, setLoading] = useState(false);
+            const [snackbar, setSnackbar] = useState({ show: false, message: '', type: 'info' });
+
+            const showSnackbar = (message, type = 'info') => {
+                setSnackbar({ show: true, message, type });
+            };
+
+            const hideSnackbar = () => {
+                setSnackbar({ ...snackbar, show: false });
+            };
+
+            const handleGenerateTestCases = async ({ batchNumber, userId }) => {
+                setLoading(true);
+                try {
+                    // TODO: Implement API call to FastAPI backend
+                    const response = await axios.post('/generate_test_cases', {
+                        csv_mapping: csvContent,
+                        batch_number: batchNumber,
+                        user_id: userId
+                    });
+                    
+                    setJsonResult(response.data);
+                    showSnackbar('Test cases generated successfully!', 'success');
+                } catch (error) {
+                    console.error('Error generating test cases:', error);
+                    showSnackbar('Failed to generate test cases. Please try again.', 'error');
+                    
+                    // For demo purposes, show sample data
+                    const sampleData = {
+                        "TestCases": [
+                            {
+                                "TestCaseID": "B_001_TC_001_functional_positive",
+                                "TestDescription": "Verify successful mapping of patient identifier from PID.3 to Patient.identifier with a valid patient ID.",
+                                "ExpectedOutput": "Patient resource with identifier populated with the value from PID.3 and system set to http://hospital.org/patient-ids.",
+                                "TestSteps": [
+                                    "Provide an ADT message with a valid patient ID in PID.3.",
+                                    "Transform the ADT message to a FHIR Patient resource.",
+                                    "Validate that the Patient.identifier.value in the FHIR resource matches the value in PID.3."
+                                ],
+                                "PassFailCriteria": "Test passes if Patient.identifier.value is correctly mapped from PID.3.",
+                                "TestCaseType": "FUNCTIONAL",
+                                "Subtype": "POSITIVE"
+                            }
+                        ],
+                        "StatisticalSummary": {
+                            "TotalTestCases": 1,
+                            "FunctionalTests": 1,
+                            "RegressionTests": 0,
+                            "EdgeTests": 0,
+                            "PositiveTests": 1,
+                            "NegativeTests": 0
+                        }
+                    };
+                    setTimeout(() => {
+                        setJsonResult(sampleData);
+                        showSnackbar('Demo data loaded for preview', 'warning');
+                    }, 2000);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="min-h-screen bg-background dark:bg-background-dark transition-colors">
+                    <AppHeader />
+                    
+                    <main className="max-w-6xl mx-auto px-6 py-8">
+                        <div className="space-y-8">
+                            {/* Instructions Section */}
+                            <div className="text-center space-y-4">
+                                <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
+                                    Generate FHIR Test Cases
+                                </h1>
+                                <p className="text-lg text-gray-600 dark:text-gray-400 max-w-3xl mx-auto">
+                                    Upload your FHIR mapping CSV file and let our AI-powered system generate comprehensive test cases 
+                                    for your FHIR resource transformations.
+                                </p>
+                            </div>
+
+                            {/* Upload Section */}
+                            <FileUpload 
+                                onFileContent={setCsvContent}
+                                selectedFile={selectedFile}
+                                setSelectedFile={setSelectedFile}
+                            />
+
+                            {/* Generation Form */}
+                            {csvContent && (
+                                <GenerationForm 
+                                    onSubmit={handleGenerateTestCases}
+                                    loading={loading}
+                                    csvContent={csvContent}
+                                />
+                            )}
+
+                            {/* Results Section */}
+                            {jsonResult && (
+                                <JsonResultViewer jsonData={jsonResult} />
+                            )}
+                        </div>
+                    </main>
+
+                    {/* Loading Overlay */}
+                    {loading && <LoadingOverlay message="Generating FHIR test cases..." />}
+
+                    {/* Snackbar Notifications */}
+                    <Snackbar 
+                        {...snackbar}
+                        onClose={hideSnackbar}
+                    />
+                </div>
+            );
+        };
+        // @END_COMPONENT: MainApp
+
+        // @FUNCTIONALITY: Main application render
+        const App = () => {
+            return (
+                <ThemeProvider>
+                    <MainApp />
+                </ThemeProvider>
+            );
+        };
+
+        ReactDOM.render(<App />, document.getElementById('root'));
+    </script>
+</body>
+</html>
